@@ -424,10 +424,11 @@ public struct VisionConfig: Codable, Sendable, Equatable {
     /// Token ID used as a placeholder in the text sequence for image positions.
     public let imageTokenId: Int32
 
-    /// Per-channel normalization mean (RGB). Defaults to CLIP values when omitted.
+    /// Per-channel normalization mean (RGB). A bundle's `metadata.json` must give it: the values are
+    /// the vision encoder's own, and another encoder's would feed it pixels in the wrong range.
     public let imageMean: [Double]
 
-    /// Per-channel normalization std (RGB). Defaults to CLIP values when omitted.
+    /// Per-channel normalization std (RGB), required in `metadata.json` like `imageMean`.
     public let imageStd: [Double]
 
     /// Pixel rescale factor applied before normalization. Defaults to 1.0 when omitted.
@@ -543,8 +544,8 @@ public struct VisionConfig: Codable, Sendable, Equatable {
         self.patchSize = try c.decode(Int.self, forKey: .patchSize)
         self.imageTokenCount = try c.decode(Int.self, forKey: .imageTokenCount)
         self.imageTokenId = try c.decode(Int32.self, forKey: .imageTokenId)
-        self.imageMean = try c.decodeIfPresent([Double].self, forKey: .imageMean) ?? Self.clipMean
-        self.imageStd = try c.decodeIfPresent([Double].self, forKey: .imageStd) ?? Self.clipStd
+        self.imageMean = try c.decode([Double].self, forKey: .imageMean)
+        self.imageStd = try c.decode([Double].self, forKey: .imageStd)
         self.rescaleFactor = try c.decodeIfPresent(Double.self, forKey: .rescaleFactor) ?? 1.0
         self.imageStrategy = try c.decodeIfPresent(ImageStrategy.self, forKey: .imageStrategy) ?? .stretch
         self.includeImageInfo = try c.decodeIfPresent(Bool.self, forKey: .includeImageInfo) ?? false
@@ -577,7 +578,7 @@ public struct VisionConfig: Codable, Sendable, Equatable {
     /// `language.function_map.vision`.
     public static func encoderFunctionName(imageSize: Int) -> String { "encode_image_\(imageSize)" }
 
-    /// The geometry the vision path divides and indexes by. A size ladder must be sorted
+    /// The geometry and normalization the vision path divides and indexes by. A size ladder must be sorted
     /// ascending and unique (canvas selection takes the first that fits) and every size a multiple
     /// of `patchSize * poolingKernelSize` (the letterbox pads in whole pool blocks).
     private func validate(in c: KeyedDecodingContainer<CodingKeys>) throws {
@@ -588,6 +589,13 @@ public struct VisionConfig: Codable, Sendable, Equatable {
         guard patchSize > 0 else { throw fail(.patchSize, "patch_size must be positive, got \(patchSize)") }
         if let poolingKernelSize, poolingKernelSize <= 0 {
             throw fail(.poolingKernelSize, "pooling_kernel_size must be positive, got \(poolingKernelSize)")
+        }
+        // The preprocessor reads one value per RGB channel and divides by the std.
+        guard imageMean.count == 3, imageMean.allSatisfy(\.isFinite) else {
+            throw fail(.imageMean, "image_mean must hold 3 finite values, got \(imageMean)")
+        }
+        guard imageStd.count == 3, imageStd.allSatisfy({ $0.isFinite && $0 != 0 }) else {
+            throw fail(.imageStd, "image_std must hold 3 finite, non-zero values, got \(imageStd)")
         }
         guard let imageSizes else { return }
         guard !imageSizes.isEmpty else { throw fail(.imageSizes, "image_sizes must not be empty") }

@@ -185,7 +185,8 @@ struct ContextSizeExceededSessionTests {
         let visionConfig = try JSONDecoder().decode(
             VisionConfig.self,
             from: Data(
-                #"{"image_size": 8, "patch_size": 4, "image_token_count": 3, "image_token_id": \#(imageTokenId)}"#.utf8)
+                #"{"image_size": 8, "patch_size": 4, "image_token_count": 3, "image_token_id": \#(imageTokenId), "image_mean": [0.5, 0.5, 0.5], "image_std": [0.5, 0.5, 0.5]}"#
+                    .utf8)
         )
         let configuration = CoreAIVLMExecutor.Configuration(
             bundleURL: URL(fileURLWithPath: "/mock-vlm/\(UUID().uuidString)"), engine: engine, tokenizer: tokenizer,

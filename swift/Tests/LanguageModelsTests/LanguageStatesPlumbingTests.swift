@@ -61,7 +61,7 @@ struct LanguageStatesPlumbingTests {
             assets: #""main": "main.aimodel", "vision": "vision.aimodel", "embedding": "embed.aimodel""#,
             extra: """
                 ,
-                  "vision": { "image_size": 448, "patch_size": 16, "image_token_count": 256, "image_token_id": 1 }
+                  "vision": { "image_size": 448, "patch_size": 16, "image_token_count": 256, "image_token_id": 1, "image_mean": [0.5, 0.5, 0.5], "image_std": [0.5, 0.5, 0.5] }
                 """)
         let mainURL = try bundle.modelBundle.requireModelURL(for: ModelBundle.ComponentKey.main)
         let config = try EngineFactory.makeVLMConfig(

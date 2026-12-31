@@ -44,7 +44,7 @@ struct EngineFactoryVLMTests {
             "image_size": 448,
             "patch_size": 16,
             "image_token_count": 256,
-            "image_token_id": 151655
+            "image_token_id": 151655, "image_mean": [0.5, 0.5, 0.5], "image_std": [0.5, 0.5, 0.5]
           }
         }
         """

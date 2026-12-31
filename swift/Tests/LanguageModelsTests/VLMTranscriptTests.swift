@@ -73,7 +73,7 @@ private struct MockVisionFixture {
         let visionConfig = try JSONDecoder().decode(
             VisionConfig.self,
             from: Data(
-                #"{"image_size": 8, "patch_size": 4, "image_token_count": \#(imageTokenCount), "image_token_id": \#(imageTokenId)}"#
+                #"{"image_size": 8, "patch_size": 4, "image_token_count": \#(imageTokenCount), "image_token_id": \#(imageTokenId), "image_mean": [0.5, 0.5, 0.5], "image_std": [0.5, 0.5, 0.5]}"#
                     .utf8))
         // The executor configuration is keyed on the bundle URL, so each fixture gets its own.
         let configuration = CoreAIVLMExecutor.Configuration(

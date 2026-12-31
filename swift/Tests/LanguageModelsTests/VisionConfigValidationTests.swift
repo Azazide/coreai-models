@@ -23,7 +23,7 @@ struct VisionConfigValidationTests {
     ) -> String {
         """
         {"image_size": \(imageSize), "patch_size": \(patch), "pooling_kernel_size": \(pool),
-         "image_token_count": 256, "image_token_id": 7, "image_sizes": \(sizes)}
+         "image_token_count": 256, "image_token_id": 7, "image_mean": [0.5, 0.5, 0.5], "image_std": [0.5, 0.5, 0.5], "image_sizes": \(sizes)}
         """
     }
 
@@ -35,8 +35,42 @@ struct VisionConfigValidationTests {
 
     @Test("A vision block without a ladder decodes (fixed-size encoders)")
     func noLadder() throws {
-        let json = "{\"image_size\": 448, \"patch_size\": 14, \"image_token_count\": 256, \"image_token_id\": 7}"
+        let json =
+            "{\"image_size\": 448, \"patch_size\": 14, \"image_token_count\": 256, \"image_token_id\": 7, \"image_mean\": [0.5, 0.5, 0.5], \"image_std\": [0.5, 0.5, 0.5]}"
         _ = try decode(vision: json)
+    }
+
+    private func vision(normalization: String) -> String {
+        "{\"image_size\": 448, \"patch_size\": 14, \"image_token_count\": 256, \"image_token_id\": 7\(normalization)}"
+    }
+
+    @Test("The normalization is the bundle's own: no CLIP values stand in for a missing mean or std")
+    func normalizationIsRequired() throws {
+        let both = #", "image_mean": [0.5, 0.25, 0], "image_std": [0.5, 1, 2]"#
+        let config = try #require(try decode(vision: vision(normalization: both)).vision)
+        #expect(config.imageMean == [0.5, 0.25, 0])
+        #expect(config.imageStd == [0.5, 1, 2])
+        for missing in [#", "image_mean": [0.5, 0.5, 0.5]"#, #", "image_std": [0.5, 0.5, 0.5]"#, ""] {
+            #expect {
+                try decode(vision: vision(normalization: missing))
+            } throws: { error in
+                guard case DecodingError.keyNotFound = error else { return false }
+                return true
+            }
+        }
+    }
+
+    @Test(
+        "A mean or std that is not one finite value per channel, or a zero std, is rejected",
+        arguments: [
+            #", "image_mean": [0.5, 0.5], "image_std": [0.5, 0.5, 0.5]"#,
+            #", "image_mean": [0.5, 0.5, 0.5, 0.5], "image_std": [0.5, 0.5, 0.5]"#,
+            #", "image_mean": [], "image_std": [0.5, 0.5, 0.5]"#,
+            #", "image_mean": [0.5, 0.5, 0.5], "image_std": [0.5]"#,
+            #", "image_mean": [0.5, 0.5, 0.5], "image_std": [0.5, 0, 0.5]"#,
+        ])
+    func normalizationShape(normalization: String) {
+        #expect(throws: DecodingError.self) { try decode(vision: vision(normalization: normalization)) }
     }
 
     @Test("A zero or negative patch size or pooling kernel is rejected")
@@ -85,7 +119,7 @@ struct VisionConfigValidationTests {
         func withMerge(_ value: String) -> String {
             """
             {"image_size": 768, "patch_size": 16, "pooling_kernel_size": 3, "image_token_count": 256,
-             "image_token_id": 7, "token_merge": "\(value)"}
+             "image_token_id": 7, "image_mean": [0.5, 0.5, 0.5], "image_std": [0.5, 0.5, 0.5], "token_merge": "\(value)"}
             """
         }
         #expect(try decode(vision: withMerge("decoder_gather")).vision?.tokenMerge == .decoderGather)

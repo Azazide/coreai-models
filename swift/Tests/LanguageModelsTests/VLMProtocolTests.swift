@@ -33,7 +33,7 @@ struct MultimodalTypeTests {
     @Test("VisionConfig decodes from snake_case JSON")
     func visionConfigDecode() throws {
         let json = """
-            {"image_size": 896, "patch_size": 14, "image_token_count": 256, "image_token_id": 255999}
+            {"image_size": 896, "patch_size": 14, "image_token_count": 256, "image_token_id": 255999, "image_mean": [0.5, 0.5, 0.5], "image_std": [0.5, 0.5, 0.5]}
             """
         let config = try JSONDecoder().decode(VisionConfig.self, from: json.data(using: .utf8)!)
         #expect(config.imageSize == 896)
@@ -53,7 +53,7 @@ struct MultimodalTypeTests {
                     "image_size": 896,
                     "patch_size": 14,
                     "image_token_count": 256,
-                    "image_token_id": 255999
+                    "image_token_id": 255999, "image_mean": [0.5, 0.5, 0.5], "image_std": [0.5, 0.5, 0.5]
                 }
             }
             """
@@ -83,7 +83,7 @@ struct MultimodalTypeTests {
                 "image_size": 384,
                 "patch_size": 14,
                 "image_token_count": 729,
-                "image_token_id": 255999,
+                "image_token_id": 255999, "image_mean": [0.5, 0.5, 0.5], "image_std": [0.5, 0.5, 0.5],
                 "max_video_frames": 16,
                 "tokens_per_frame": 729
             }
@@ -101,7 +101,7 @@ struct MultimodalTypeTests {
                 "image_size": 896,
                 "patch_size": 14,
                 "image_token_count": 256,
-                "image_token_id": 255999
+                "image_token_id": 255999, "image_mean": [0.5, 0.5, 0.5], "image_std": [0.5, 0.5, 0.5]
             }
             """
         let config = try JSONDecoder().decode(VisionConfig.self, from: json.data(using: .utf8)!)
@@ -119,7 +119,7 @@ struct MultimodalTypeTests {
                 "patch_size": 16,
                 "pooling_kernel_size": 3,
                 "image_token_count": 576,
-                "image_token_id": 258880,
+                "image_token_id": 258880, "image_mean": [0.5, 0.5, 0.5], "image_std": [0.5, 0.5, 0.5],
                 "boi_token_id": 255999,
                 "eoi_token_id": 258882,
                 "pad_token_id": 0,
@@ -141,7 +141,7 @@ struct MultimodalTypeTests {
     @Test("VisionConfig backwards compatible without a size list (Qwen-style)")
     func visionConfigWithoutImageSizes() throws {
         let json = """
-            {"image_size": 896, "patch_size": 14, "image_token_count": 256, "image_token_id": 255999}
+            {"image_size": 896, "patch_size": 14, "image_token_count": 256, "image_token_id": 255999, "image_mean": [0.5, 0.5, 0.5], "image_std": [0.5, 0.5, 0.5]}
             """
         let config = try JSONDecoder().decode(VisionConfig.self, from: json.data(using: .utf8)!)
         #expect(config.imageSizes == nil)
