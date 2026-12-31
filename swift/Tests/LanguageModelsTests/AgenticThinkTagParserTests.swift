@@ -118,6 +118,77 @@ struct AgenticThinkTagParserTests {
         #expect(text(events) == reply)
     }
 
+    /// The text and reasoning of a reply fed to the parser in `chunks`.
+    private func parse(_ chunks: [String]) -> (text: String, reasoning: String) {
+        var parser = makeParser()
+        var events: [ThinkTagParser.Event] = []
+        for chunk in chunks { events += parser.consume(chunk) }
+        events += parser.flush()
+        return (text(events), reasoning(events))
+    }
+
+    @Test(
+        "A message keeps its own `to=` and assistant header words, however the stream is split",
+        arguments: [
+            (
+                " to=user<|message|>Visit /p?to=home to finish now.<|eom|><|start|>assistant to=self<|message|>done",
+                "Visit /p?to=home to finish now.", "done"
+            ),
+            (
+                " to=self<|message|>Call send(to=bob) then next<|eom|><|start|>assistant to=user<|message|>OK",
+                "OK", "Call send(to=bob) then next"
+            ),
+            (
+                " to=user<|message|>Send it to=alice and wait for the reply, please.",
+                "Send it to=alice and wait for the reply, please.", ""
+            ),
+            (
+                " to=user<|message|>Write <|start|>assistant to begin.<|eot|>",
+                "Write <|start|>assistant to begin.", ""
+            ),
+            (
+                " to=user<|message|>Let me check.<|eom|><|start|>assistant to=self<|message|>hm",
+                "Let me check.", "hm"
+            ),
+            (
+                " to=self<|message|>plan<|eom|><|start|>assistant to=user<|message|>The answer is 4.<|eot|>",
+                "The answer is 4.", "plan"
+            ),
+        ])
+    func routingWordsInsideAMessage(reply: String, text: String, reasoning: String) {
+        var splits: [[String]] = [[reply], reply.map { String($0) }]
+        for index in reply.indices.dropFirst() {
+            splits.append([String(reply[..<index]), String(reply[index...])])
+        }
+        for size in [3, 17, 18] {
+            var chunks: [String] = []
+            var rest = reply[...]
+            while !rest.isEmpty {
+                chunks.append(String(rest.prefix(size)))
+                rest = rest.dropFirst(size)
+            }
+            splits.append(chunks)
+        }
+        for chunks in splits {
+            let parsed = parse(chunks)
+            #expect(parsed.text == text, "chunks: \(chunks)")
+            #expect(parsed.reasoning == reasoning, "chunks: \(chunks)")
+        }
+    }
+
+    @Test("Text after a `to=` streams as it arrives, not at the end of the reply")
+    func toInsideTextDoesNotStall() {
+        var parser = makeParser()
+        let body = "Send it to=alice and wait for the reply, please."
+        var streamed = ""
+        for character in " to=user<|message|>" + body {
+            streamed += text(parser.consume(String(character)))
+        }
+        // All but what could still begin a marker.
+        #expect(body.hasPrefix(streamed))
+        #expect(streamed.count >= body.count - "to=self<|message|>".count)
+    }
+
     @Test("stripReasoning extracts only user-facing text")
     func stripReasoningStaticMethod() {
         let format = ThinkTagParser.Format.agentic(

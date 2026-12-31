@@ -108,6 +108,10 @@ public struct ThinkTagParser {
     private var held: HeldCalls?
     /// Set when the output opens a `<|channel>thought` block, until the character after the marker arrives.
     private var awaitingChannelNewline = false
+    /// Agentic format: whether the buffer starts where a message can start, which is the beginning of
+    /// the output and after an end-of-message or end-of-turn. A routing header is read only there.
+    /// Anywhere else `to=` and `<|start|>assistant` are the message's own words.
+    private var atMessageStart = true
 
     /// Gemma 4's reasoning open marker: `<|channel>` then the one-token label `thought`.
     static let gemmaChannelOpen = "<|channel>thought"
@@ -483,7 +487,7 @@ public struct ThinkTagParser {
         if buffer.hasPrefix("to=") && buffer.range(of: "<|message|>") == nil {
             return true
         }
-        if " to=".hasPrefix(buffer) { return true }
+        if " to=".hasPrefix(buffer) || "to=".hasPrefix(buffer) { return true }
         if buffer.hasPrefix(" to=") && buffer.range(of: "<|message|>") == nil {
             return true
         }
@@ -498,17 +502,22 @@ public struct ThinkTagParser {
 
         var events: [Event] = []
         while true {
-            if !isFinal && isPartialRoutingHeader() {
-                return events
-            }
-            // A reply cut off inside an assistant routing header (for example by max_tokens) ends
-            // with markup, not text.
-            if isFinal && buffer.hasPrefix("<|start|>assistant") && buffer.range(of: messageToken) == nil {
-                buffer = ""
-                return events
-            }
+            if atMessageStart {
+                if !isFinal && isPartialRoutingHeader() {
+                    return events
+                }
+                // A reply cut off inside an assistant routing header (for example by max_tokens) ends
+                // with markup, not text.
+                if isFinal && buffer.hasPrefix("<|start|>assistant") && buffer.range(of: messageToken) == nil {
+                    buffer = ""
+                    return events
+                }
 
-            _ = consumeEntryMarker(selfMarker: selfMarker, userMarker: userMarker, messageToken: messageToken)
+                let hasHeader = consumeEntryMarker(
+                    selfMarker: selfMarker, userMarker: userMarker, messageToken: messageToken)
+                // With a header read, or text that is no header, the message has begun.
+                if hasHeader || !buffer.isEmpty { atMessageStart = false }
+            }
 
             if insideThink {
                 if let range = buffer.range(of: eom) {
@@ -516,6 +525,7 @@ public struct ThinkTagParser {
                     if !before.isEmpty { events.append(.reasoning(before)) }
                     buffer = String(buffer[range.upperBound...])
                     insideThink = false
+                    atMessageStart = true
                 } else if let range = buffer.range(of: userMarker) {
                     let before = String(buffer[buffer.startIndex..<range.lowerBound])
                     if !before.isEmpty { events.append(.reasoning(before)) }
@@ -526,19 +536,25 @@ public struct ThinkTagParser {
                     return emitSafe(events: &events, holdBack: isFinal ? 0 : holdBack, asReasoning: true)
                 }
             } else {
-                if let range = buffer.range(of: eot) {
-                    let before = String(buffer[buffer.startIndex..<range.lowerBound])
-                    if !before.isEmpty { events.append(.text(before)) }
-                    buffer = String(buffer[range.upperBound...])
-                    insideThink = true
-                } else if let range = buffer.range(of: selfMarker) {
-                    let before = String(buffer[buffer.startIndex..<range.lowerBound])
-                    if !before.isEmpty { events.append(.text(before)) }
-                    buffer = String(buffer[range.upperBound...])
+                // Whichever comes first ends this text. An end-of-message does too: the next message's
+                // header follows it, and read as text it would leave both in the reply.
+                let endOfTurn = buffer.range(of: eot)
+                let endOfMessage = buffer.range(of: eom)
+                let reasoningStart = buffer.range(of: selfMarker)
+                let first = [endOfTurn, endOfMessage, reasoningStart].compactMap { $0 }
+                    .min { $0.lowerBound < $1.lowerBound }
+                guard let range = first else {
+                    let holdBack = max(eot.count, eom.count, selfMarker.count) - 1
+                    return emitSafe(events: &events, holdBack: isFinal ? 0 : holdBack, asReasoning: false)
+                }
+                let before = String(buffer[buffer.startIndex..<range.lowerBound])
+                if !before.isEmpty { events.append(.text(before)) }
+                buffer = String(buffer[range.upperBound...])
+                if range == reasoningStart {
                     insideThink = true
                 } else {
-                    let holdBack = max(eot.count, selfMarker.count) - 1
-                    return emitSafe(events: &events, holdBack: isFinal ? 0 : holdBack, asReasoning: false)
+                    insideThink = range == endOfTurn
+                    atMessageStart = true
                 }
             }
         }
