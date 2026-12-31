@@ -358,7 +358,7 @@ final class CoreAIPipelinedEngine: InferenceEngine, ConstrainedGenerationCapable
             self.history.clear()
             self.forgetPublished(beyond: 0)
             do {
-                try await self.engine.runConstrainedCompletion(
+                let reachedBudget = try await self.engine.runConstrainedCompletion(
                     prompt: input,
                     sampler: samplingConfiguration,
                     session: session,
@@ -366,6 +366,8 @@ final class CoreAIPipelinedEngine: InferenceEngine, ConstrainedGenerationCapable
                     isCancelled: isCancelled,
                     yieldingTo: continuation
                 )
+                // The reader can't tell from the count: the budget may be the context, not what it asked for.
+                if reachedBudget { stopReasonStore.setIfUnset(.maxTokens) }
                 continuation.finish()
             } catch is CancellationError {
                 // Cancelled from the engine side (a later generation, or `cancel()`): say so, so the
@@ -1541,14 +1543,17 @@ struct EngineImpl: ~Copyable {
     ///
     /// Unlike `runCompletion` which fires steps asynchronously, this awaits each token
     /// before computing the next bitmask (grammar state is sequential).
+    ///
+    /// The reply gets at most the context the prompt leaves, as in `runCompletion`, however many
+    /// tokens were asked for. Returns whether it ended at that budget, not at the grammar's end.
     mutating func runConstrainedCompletion(
         prompt: [Int32],
         sampler: SamplingConfiguration,
         session: ConstrainedSessionHandle,
-        maxTokens: Int,
+        maxTokens requestedMaxTokens: Int,
         isCancelled: borrowing Atomic<Bool>,
         yieldingTo continuation: AsyncThrowingStream<Int32, Error>.Continuation
-    ) async throws {
+    ) async throws -> Bool {
         let gpuSampler = try getOrCreateSampler(for: sampler)
 
         guard let bitmaskBuffer = try gpuSampler.bitmaskBuffer else {
@@ -1556,8 +1561,14 @@ struct EngineImpl: ~Copyable {
                 "Constrained generation requires a sampler that supports bitmask application")
         }
 
+        let contextLeftAfterPrompt = config.maxContextLength - processedTokenCount - prompt.count
+        guard contextLeftAfterPrompt >= 1 else {
+            throw InferenceRuntimeError.contextLengthExceeded(processedTokenCount, config.maxContextLength)
+        }
+        let maxTokens = min(requestedMaxTokens, contextLeftAfterPrompt)
+
         // Pre-grow KV cache
-        let totalNeeded = prompt.count + maxTokens
+        let totalNeeded = processedTokenCount + prompt.count + maxTokens
         try kvCache.ensureCapacity(forContextLength: totalNeeded, queue: pipelineQueue)
 
         // The grammar starts after the prompt, so the prompt prefills as it does in runCompletion.
@@ -1571,7 +1582,7 @@ struct EngineImpl: ~Copyable {
         let bitmaskPtr = bitmaskBuffer.contents().assumingMemoryBound(to: Int32.self)
         let initialMask = session.fillBitmask(into: bitmaskPtr)
         if case .terminated = initialMask {
-            return  // Grammar already terminated — nothing to generate
+            return false  // Grammar already terminated — nothing to generate
         }
         let applyInitialMask = initialMask == .constrained
 
@@ -1624,6 +1635,17 @@ struct EngineImpl: ~Copyable {
             if let jumpString = session.findJumpForwardString(),
                 let jumpTokens = tokenizeJumpForward(jumpString, session: session)
             {
+                // A forced run longer than the budget ends the reply. Its tokens up to the budget are
+                // part of the reply; none of them is encoded, since nothing is sampled after them.
+                let room = maxTokens - generated
+                guard jumpTokens.count <= room else {
+                    for jt in jumpTokens.prefix(room) {
+                        continuation.yield(jt)
+                    }
+                    generated = maxTokens
+                    break
+                }
+
                 // Batch-encode jump-forward tokens + sample next token after them
                 let bitmaskPtr = bitmaskBuffer.contents().assumingMemoryBound(to: Int32.self)
                 let postJumpMask = session.fillBitmask(into: bitmaskPtr)
@@ -1710,6 +1732,7 @@ struct EngineImpl: ~Copyable {
                 cmdBuf.commit()
             }
         }
+        return generated >= maxTokens
     }
 
     /// Tokenize a jump-forward string and accept each token in the grammar.
