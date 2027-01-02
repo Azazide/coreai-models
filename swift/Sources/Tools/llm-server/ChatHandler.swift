@@ -268,6 +268,8 @@ func runChatCompletion(
             break
         }
     }
+    // The tokens held for a possible stop string are counted, so their text belongs to the reply.
+    if timedOut { parts.append(unreadText(of: stream)) }
     genTokenCount = reportedTokenCount(of: stream, results: genTokenCount)
     let generatedIds = try generatedTokenIds(
         of: stream, from: 0, requested: prepared.decoderOptions.recordTokenIds)
@@ -768,18 +770,14 @@ func runStreamingLoop(
         }
     }
 
-    for try await result in tokenStream {
-        if tokenCount == 0 {
-            let ttft = SuspendingClock().now - genStart
-            promptSeconds = Double(ttft.components.seconds) + Double(ttft.components.attoseconds) / 1e18
-        }
-        tokenCount += 1
+    // The text of one result, by the kind of reply.
+    func emitGenerated(_ text: String) async throws {
         if isRaw {
-            try await emit(.init(role: nil, content: result.text))
+            try await emit(.init(role: nil, content: text))
         } else if isForced {
-            forcedText += result.text
+            forcedText += text
         } else {
-            for event in thinkParser.consume(result.text) {
+            for event in thinkParser.consume(text) {
                 switch event {
                 case .text(let delta):
                     try await emitText(delta)
@@ -790,12 +788,26 @@ func runStreamingLoop(
                 }
             }
         }
+    }
+
+    for try await result in tokenStream {
+        if tokenCount == 0 {
+            let ttft = SuspendingClock().now - genStart
+            promptSeconds = Double(ttft.components.seconds) + Double(ttft.components.attoseconds) / 1e18
+        }
+        tokenCount += 1
+        try await emitGenerated(result.text)
         // Leaving the loop drops the decode iterator, which ends generation between tokens (as a stop
         // sequence does).
         if let deadline, SuspendingClock().now >= deadline {
             timedOut = true
             break
         }
+    }
+    // The tokens held for a possible stop string are counted, so their text belongs to the reply.
+    if timedOut {
+        let held = unreadText(of: tokenStream)
+        if !held.isEmpty { try await emitGenerated(held) }
     }
 
     if isForced {
@@ -1262,6 +1274,11 @@ let outOfMemoryRetryAfterSeconds = "5"
 func reportedTokenCount(of stream: any AsyncSequence<GenerationResult, Error>, results: Int) -> Int {
     guard let count = (stream as? any DecodeOutcomeReporting)?.tokensGenerated, count > 0 else { return results }
     return count
+}
+
+/// The text `stream` was holding back for a possible stop when its reader left before it ended.
+func unreadText(of stream: any AsyncSequence<GenerationResult, Error>) -> String {
+    (stream as? any DecodeOutcomeReporting)?.unreadText ?? ""
 }
 
 /// The token IDs `stream` generated from index `start` on, for a request with `return_token_ids`;

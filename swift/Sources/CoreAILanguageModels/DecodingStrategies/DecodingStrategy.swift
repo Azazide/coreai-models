@@ -224,9 +224,17 @@ public protocol DecodeOutcomeReporting {
     /// the stream was decoded with ``DecoderOptions/recordTokenIds``. Readable while the stream runs:
     /// after a result, it holds every token up to and including that result's.
     func generatedTokenIds(from start: Int) -> [Int32]?
+
+    /// The text of the tokens whose results a reader that left early did not read: the decoder was
+    /// holding it back for a possible stop. ``tokensGenerated`` counts those tokens, so a caller that
+    /// ends a reply itself (a time limit) adds this text to it. Empty once the stream has ended on its
+    /// own, and while it is still being read.
+    var unreadText: String { get }
 }
 
 extension DecodeOutcomeReporting {
+    public var unreadText: String { "" }
+
     /// Every ID counted in ``tokensGenerated``; see ``generatedTokenIds(from:)``.
     public var generatedTokenIds: [Int32]? { generatedTokenIds(from: 0) }
 }

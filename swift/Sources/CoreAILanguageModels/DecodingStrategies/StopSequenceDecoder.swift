@@ -138,8 +138,15 @@ package struct StopSequenceDecoder: Sendable {
         return nil
     }
 
-    /// Records the IDs of the tokens whose results the caller will not read, after an error or an
-    /// early exit.
+    /// The text of the tokens whose results the caller will not read after an early exit, which also
+    /// records their IDs. It ends at a stop string those tokens complete, as `flush()` does.
+    mutating func unreadText() -> String {
+        var text = ""
+        while let result = flush() { text += result.text }
+        return text
+    }
+
+    /// Records the IDs of the tokens whose results the caller will not read, after an error.
     mutating func recordRemainingIds() {
         for (output, _) in queue { tokenIds?.append(output.tokenId) }
         for output in pending { tokenIds?.append(output.tokenId) }

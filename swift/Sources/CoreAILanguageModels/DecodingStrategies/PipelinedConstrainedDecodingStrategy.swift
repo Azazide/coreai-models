@@ -115,12 +115,15 @@ public struct PipelinedConstrainedSequence: AsyncSequence, DecodeOutcomeReportin
     /// Why the stream ended and how many tokens it took, written by the iterator.
     fileprivate let outcome = StopReasonStore()
     fileprivate let tokenCount = TokenCountStore()
+    fileprivate let unread = UnreadTextStore()
 
     public var stopReason: StopReason? { outcome.stopReason }
 
     public var tokensGenerated: Int { tokenCount.count }
 
     public func generatedTokenIds(from start: Int) -> [Int32]? { tokenIds?.ids(from: start) }
+
+    public var unreadText: String { unread.text }
 
     fileprivate let session: ConstrainedSessionHandle
     fileprivate let inputTokens: [Int32]
@@ -148,7 +151,8 @@ public struct PipelinedConstrainedSequence: AsyncSequence, DecodeOutcomeReportin
             stopSequences: stopSequences,
             outcome: outcome,
             tokenCount: tokenCount,
-            tokenIds: tokenIds
+            tokenIds: tokenIds,
+            unreadText: unread
         )
     }
 }
@@ -174,6 +178,7 @@ extension PipelinedConstrainedSequence {
         private var finished: Bool = false
         private let outcome: StopReasonStore
         private let tokenCount: TokenCountStore
+        private let unreadText: UnreadTextStore
 
         fileprivate init(
             session: ConstrainedSessionHandle,
@@ -185,10 +190,12 @@ extension PipelinedConstrainedSequence {
             stopSequences: StopSequences,
             outcome: StopReasonStore,
             tokenCount: TokenCountStore,
-            tokenIds: TokenIdStore?
+            tokenIds: TokenIdStore?,
+            unreadText: UnreadTextStore
         ) {
             self.outcome = outcome
             self.tokenCount = tokenCount
+            self.unreadText = unreadText
             self.session = session
             self.inputTokens = inputTokens
             self.maxTokens = maxTokens
@@ -198,7 +205,7 @@ extension PipelinedConstrainedSequence {
         }
 
         deinit {
-            textDecoder.recordRemainingIds()
+            if !finished { unreadText.set(textDecoder.unreadText()) }
         }
 
         public func next() async throws -> GenerationResult? {

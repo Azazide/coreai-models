@@ -121,6 +121,7 @@ extension VanillaDecodingStrategy {
             let tokenCount = TokenCountStore()
             /// Their IDs, when the caller asked for them.
             let tokenIds: TokenIdStore?
+            let unreadText = UnreadTextStore()
 
             init(
                 initialInputTokenCount: Int,
@@ -152,6 +153,8 @@ extension VanillaDecodingStrategy {
         public var tokensGenerated: Int { prepared.tokenCount.count }
 
         public func generatedTokenIds(from start: Int) -> [Int32]? { prepared.tokenIds?.ids(from: start) }
+
+        public var unreadText: String { prepared.unreadText.text }
     }
 }
 
@@ -169,6 +172,7 @@ extension VanillaDecodingStrategy.VanillaDecodedSequence {
         private let initialInputTokenCount: Int
         private let outcome: StopReasonStore
         private let tokenCount: TokenCountStore
+        private let unreadText: UnreadTextStore
 
         // Decoding state
         private var generatedTokenCount: Int = 0
@@ -195,6 +199,7 @@ extension VanillaDecodingStrategy.VanillaDecodedSequence {
             self.initialInputTokenCount = prepared.initialInputTokenCount
             self.outcome = prepared.outcome
             self.tokenCount = prepared.tokenCount
+            self.unreadText = prepared.unreadText
             self.engineSequence = prepared.engineSequence.take()
             self.upstreamIterator = prepared.upstreamIterator.take()
             self.inferenceSpan = InstrumentsProfiler.beginPrompt(tokens: prepared.initialInputTokenCount)
@@ -207,7 +212,7 @@ extension VanillaDecodingStrategy.VanillaDecodedSequence {
                 span.end()
             }
             if !flushed {
-                textDecoder.recordRemainingIds()
+                unreadText.set(textDecoder.unreadText())
                 let count = generatedTokenCount
                 // Metrics recording is async; fire-and-forget on the abandon path.
                 Task { await PerformanceMetrics.shared.recordGeneratedTokens(count) }

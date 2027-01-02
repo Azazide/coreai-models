@@ -61,6 +61,14 @@ final class TokenIdStore: Sendable {
     }
 }
 
+/// The text a decoded stream's iterator had not returned when its reader left early, for
+/// ``DecodeOutcomeReporting/unreadText``.
+final class UnreadTextStore: Sendable {
+    private let value = Mutex("")
+    var text: String { value.withLock { $0 } }
+    func set(_ text: String) { value.withLock { $0 = text } }
+}
+
 /// Shared, thread-safe slot for a sequence's `StopReason`.
 ///
 /// `InferenceOutputSequence`s are value types, but the reason is written by the

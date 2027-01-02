@@ -206,6 +206,38 @@ struct VanillaDecodingStopTests {
         #expect(stream.generatedTokenIds?.count == stream.tokensGenerated)
     }
 
+    @Test(
+        "A reader that stops early can read the text of the tokens held for a stop",
+        arguments: [true, false])
+    func earlyExitKeepsHeldText(stopIsText: Bool) async throws {
+        // "a", "b", "b": the last "b" can begin the stop "bc", so it is held when the reader leaves.
+        let stops = stopIsText ? StopSequences(sequences: [], texts: ["bc"]) : StopSequences(sequences: [[98, 99]])
+        let stream = try await VanillaDecodingStrategy().decode(
+            from: .tokens([1]), tokenizer: MockTokenizer(),
+            inferenceEngine: MockEngine(tokens: [97, 98, 98, 100, 101]), samplingConfiguration: .greedy,
+            options: InferenceOptions(maxTokens: 10),
+            decoderOptions: DecoderOptions(stopSequences: stops, recordTokenIds: true))
+        #expect(stream.unreadText.isEmpty)
+        var text = ""
+        var results = 0
+        for try await result in stream {
+            text += result.text
+            results += 1
+            if results == 2 { break }
+        }
+        #expect(text == "ab")
+        #expect(stream.unreadText == "b")
+        #expect(stream.generatedTokenIds == [97, 98, 98])
+    }
+
+    @Test("A stream read to its end leaves no unread text")
+    func readToTheEndLeavesNoUnreadText() async throws {
+        let stream = try await decode(MockEngine(tokens: [104, 105, 98]), maxTokens: 3, stops: [[98, 99]])
+        let (text, _) = try await read(stream)
+        #expect(text == "hib")
+        #expect(stream.unreadText.isEmpty)
+    }
+
     @Test("A lone id the tokenizer has no token for is skipped; the reply goes on")
     func loneUnknownIdIsSkipped() async throws {
         // MockTokenizer knows ids 0-255; 300 is past it, as a padded output layer's ids are.

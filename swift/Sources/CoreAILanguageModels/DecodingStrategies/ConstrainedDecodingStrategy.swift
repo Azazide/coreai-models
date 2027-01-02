@@ -243,6 +243,8 @@ extension ConstrainedDecodingStrategy {
         public var tokensGenerated: Int { prepared.tokenCount.count }
 
         public func generatedTokenIds(from start: Int) -> [Int32]? { prepared.tokenIds?.ids(from: start) }
+
+        public var unreadText: String { prepared.unreadText.text }
     }
 }
 
@@ -258,6 +260,7 @@ extension ConstrainedDecodingStrategy.ConstrainedDecodedSequence {
         let tokenCount = TokenCountStore()
         /// Their IDs, when the caller asked for them.
         let tokenIds: TokenIdStore?
+        let unreadText = UnreadTextStore()
 
         init(
             session: consuming ConstrainedGenerationSession,
@@ -294,6 +297,7 @@ extension ConstrainedDecodingStrategy.ConstrainedDecodedSequence {
         private var finished: Bool = false
         private let outcome: StopReasonStore
         private let tokenCount: TokenCountStore
+        private let unreadText: UnreadTextStore
 
         fileprivate init(
             prepared: ConstrainedDecodingStrategy.ConstrainedDecodedSequence.Prepared,
@@ -308,6 +312,7 @@ extension ConstrainedDecodingStrategy.ConstrainedDecodedSequence {
             self.maxTokens = prepared.maxTokens
             self.outcome = prepared.outcome
             self.tokenCount = prepared.tokenCount
+            self.unreadText = prepared.unreadText
             self.textDecoder = StopSequenceDecoder(
                 tokenizer: tokenizer, stops: stopSequences, tokenIds: prepared.tokenIds, yieldsEmptyText: true)
             self.inferenceEngine = inferenceEngine
@@ -317,7 +322,7 @@ extension ConstrainedDecodingStrategy.ConstrainedDecodedSequence {
 
         deinit {
             // A consumer that stops reading early leaves tokens whose results it never asked for.
-            textDecoder.recordRemainingIds()
+            if !finished { unreadText.set(textDecoder.unreadText()) }
         }
 
         public func next() async throws -> GenerationResult? {
