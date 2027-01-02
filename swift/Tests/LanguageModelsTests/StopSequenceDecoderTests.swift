@@ -187,4 +187,14 @@ struct StopSequenceDecoderTests {
         #expect(stops.sequences == [[2], [7]])
         #expect(StopSequences(sequences: [[5, 6], [8]], texts: ["!"]).singleTokenStopIds == [8])
     }
+
+    @Test("Only a stop string longer than one token is reported as not applied under a grammar")
+    func unappliedStopStringWarning() {
+        func warning(_ texts: [String]) -> String? {
+            StopSequences(for: MockTokenizer(), texts: texts, additionalEosTokenIds: [7]).unappliedStopStringWarning
+        }
+        #expect(warning(["!"]) == nil)
+        #expect(warning(["!", "END"]) != nil)
+        #expect(StopSequences(sequences: [[1, 2]]).unappliedStopStringWarning == nil)
+    }
 }

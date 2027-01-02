@@ -116,6 +116,13 @@ public struct StopSequences: Sendable {
         sequences.contains { $0.count > 1 } || texts.count > textTokenIds.count
     }
 
+    /// What to tell the user when a JSON-schema grammar constrains the reply and a stop string is
+    /// longer than one token, so ``constrained`` leaves it out. Nil when every stop string applies.
+    package var unappliedStopStringWarning: String? {
+        guard texts.count > textTokenIds.count else { return nil }
+        return "Warning: a stop string longer than one token is not applied under a JSON schema"
+    }
+
     /// The stops that are one token each, a stop string of one token included, as a JSON-schema
     /// grammar takes them: it allows them only once the JSON is complete. Nil when there are none.
     /// A grammar cannot take longer sequences.

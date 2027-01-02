@@ -57,6 +57,9 @@ public struct PipelinedConstrainedDecodingStrategy: DecodingStrategy {
     ) async throws -> PipelinedConstrainedSequence {
         // The grammar takes the stop strings it can: one matched as text could end the reply inside a value.
         let stopSequences = decoderOptions.stopSequences.constrained
+        if let warning = decoderOptions.stopSequences.unappliedStopStringWarning {
+            CLILogger.log(warning, component: "PipelinedConstrained")
+        }
         guard let constrainedEngine = inferenceEngine as? any ConstrainedGenerationCapable else {
             throw InferenceRuntimeError.invalidArgument(
                 "PipelinedConstrainedDecodingStrategy requires a ConstrainedGenerationCapable engine")

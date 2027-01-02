@@ -993,6 +993,7 @@ struct LLMRunner: AsyncParsableCommand, Sendable {
         )
 
         // Under a grammar the stop strings are its stop tokens, not text to find inside the JSON.
+        if constraint != nil, let warning = stopSequences.unappliedStopStringWarning { print(warning) }
         var textDecoder = StopSequenceDecoder(
             tokenizer: tokenizer, stops: constraint == nil ? stopSequences : stopSequences.constrained)
         var stopped = false
